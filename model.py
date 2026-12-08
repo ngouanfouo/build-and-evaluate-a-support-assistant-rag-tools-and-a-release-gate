@@ -544,8 +544,43 @@ def run_turn(question, chunks, vectors, version, k=3, threshold=0.6, gate=True):
         "citations": result.get("citations", []) if result is not None else [],
     }
 
-# Step 10 - SemanticCache (not yet solved)
-# TODO: implement
+# Step 10 - SemanticCache
+class SemanticCache:
+    """Reuse answers for questions with near-identical embeddings, per version, dropped when a source page changes."""
+
+    def __init__(self, threshold=0.92):
+        self.threshold = threshold
+        self.entries = []  # list of dicts: {"vector", "version", "value", "doc_ids"}
+
+    def get(self, vector, version):
+        best_entry = None
+        best_score = None
+
+        for entry in self.entries:
+            if entry["version"] != version:
+                continue
+            score = float(np.dot(vector, entry["vector"]))
+            if best_score is None or score > best_score:
+                best_score = score
+                best_entry = entry
+
+        if best_entry is not None and best_score >= self.threshold:
+            return best_entry["value"]
+        return None
+
+    def put(self, vector, version, value, doc_ids):
+        self.entries.append({
+            "vector": vector,
+            "version": version,
+            "value": value,
+            "doc_ids": list(doc_ids),
+        })
+
+    def invalidate(self, doc_id):
+        remaining = [e for e in self.entries if doc_id not in e["doc_ids"]]
+        removed = len(self.entries) - len(remaining)
+        self.entries = remaining
+        return removed
 
 # Step 11 - evaluate (not yet solved)
 # TODO: implement
