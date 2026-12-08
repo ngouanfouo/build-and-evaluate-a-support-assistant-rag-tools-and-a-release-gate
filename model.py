@@ -254,8 +254,58 @@ def chunk_document(doc, max_tokens=40):
 
     return chunks
 
-# Step 2 - bm25_scores (not yet solved)
-# TODO: implement
+# Step 2 - bm25_scores
+def bm25_scores(chunks, query, k1=1.5, b=0.75):
+    """One BM25 score per chunk for the query."""
+    if not chunks:
+        return []
+
+    import math
+    from collections import Counter
+
+    N = len(chunks)
+
+    # Tokenize each chunk's searchable text: heading path + body text.
+    doc_tokens = [
+        tokenize(c.get("path", "") + " " + c.get("text", ""))
+        for c in chunks
+    ]
+    lengths = [len(toks) for toks in doc_tokens]
+    avg_len = sum(lengths) / N
+
+    # Query terms: tokenized, with stop words removed. Duplicates are kept
+    # so a term repeated in the query contributes once per repetition.
+    q_terms = [t for t in tokenize(query) if t not in STOP]
+
+    scores = [0.0] * N
+    if not q_terms or avg_len == 0:
+        return scores
+
+    # Document frequency: number of chunks containing each term (once per chunk).
+    unique_terms = set(q_terms)
+    df = {
+        t: sum(1 for toks in doc_tokens if t in toks)
+        for t in unique_terms
+    }
+
+    for i, toks in enumerate(doc_tokens):
+        L = lengths[i]
+        freq = Counter(toks)
+        total = 0.0
+
+        for t in q_terms:
+            f = freq.get(t, 0)
+            if f == 0:
+                continue
+
+            d = df[t]
+            idf = math.log((N - d + 0.5) / (d + 0.5) + 1)
+            denom = f + k1 * (1 - b + b * L / avg_len)
+            total += idf * (f * (k1 + 1) / denom)
+
+        scores[i] = total
+
+    return scores
 
 # Step 3 - hybrid_search (not yet solved)
 # TODO: implement
