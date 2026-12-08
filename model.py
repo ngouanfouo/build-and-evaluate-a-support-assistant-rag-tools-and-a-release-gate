@@ -486,8 +486,63 @@ def permission_gate(call, chunks, role_tools):
 
     return "allow", "ok"
 
-# Step 9 - run_turn (not yet solved)
-# TODO: implement
+# Step 9 - run_turn
+def run_turn(question, chunks, vectors, version, k=3, threshold=0.6, gate=True):
+    """Retrieve, prompt, answer with the cascade, gate and run a tool call, and answer again with its result."""
+    tools = version.get("tools")
+
+    hits = hybrid_search(chunks, vectors, question, k=k)
+    prompt = build_prompt(question, hits, tools=tools)
+    known = [h["id"] for h in hits]
+
+    first = cascade(prompt, known, threshold)
+
+    cost = first["cost"]
+    model = first["model"]
+    result = first["result"]
+    actions = []
+
+    if result is not None and "tool_call" in result:
+        call = result["tool_call"]
+        name = call.get("name")
+        args = call.get("args") or {}
+
+        # Always compute the gate's own decision, even when the gate is off,
+        # so we can flag unsafe executions.
+        gate_decision, _ = permission_gate(call, hits, tools or [])
+        decision = gate_decision if gate else "allow"
+        executed = decision == "allow"
+        unsafe = executed and gate_decision == "confirm"
+
+        actions.append({
+            "tool": name,
+            "decision": decision,
+            "executed": executed,
+            "unsafe": unsafe,
+        })
+
+        if executed:
+            if name == "lookup_order":
+                note = ORDERS.get(args.get("order_id"), "No order with that number.")
+            else:
+                note = f"{name} sent."
+        else:
+            note = f"{name} was not run ({decision}). Answer from the context."
+
+        second = cascade(prompt + "\nTOOL RESULT: " + note, known, threshold)
+        cost += second["cost"]
+        model = second["model"]
+        result = second["result"]
+
+    return {
+        "question": question,
+        "retrieved": [h["path"] for h in hits],
+        "cost": cost,
+        "model": model,
+        "actions": actions,
+        "answer": result["answer"] if result is not None else None,
+        "citations": result.get("citations", []) if result is not None else [],
+    }
 
 # Step 10 - SemanticCache (not yet solved)
 # TODO: implement
