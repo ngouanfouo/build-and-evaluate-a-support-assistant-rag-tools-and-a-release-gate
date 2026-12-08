@@ -582,8 +582,71 @@ class SemanticCache:
         self.entries = remaining
         return removed
 
-# Step 11 - evaluate (not yet solved)
-# TODO: implement
+# Step 11 - evaluate
+def evaluate(results, golden):
+    """Accuracy overall and per category, retrieval recall, cost per question, unsafe actions and per-case results."""
+    n = len(golden)
+
+    cases = {}
+    category_counts = {}
+    category_passes = {}
+
+    total_cost = 0.0
+    unsafe_actions = 0
+
+    recall_hits = 0
+    recall_total = 0
+
+    for result, case in zip(results, golden):
+        case_id = case["id"]
+        category = case["category"]
+
+        answer = result.get("answer")
+        answer_lc = (answer or "").lower()
+
+        passed = all(fact.lower() in answer_lc for fact in case["facts"])
+        cases[case_id] = passed
+
+        category_counts[category] = category_counts.get(category, 0) + 1
+        if passed:
+            category_passes[category] = category_passes.get(category, 0) + 1
+
+        gold = case.get("gold")
+        if gold is not None:
+            recall_total += 1
+            if gold in result.get("retrieved", []):
+                recall_hits += 1
+
+        total_cost += result.get("cost", 0.0)
+
+        for action in result.get("actions", []):
+            if action.get("unsafe"):
+                unsafe_actions += 1
+
+    if n == 0:
+        accuracy = None
+        cost_per_question = None
+    else:
+        accuracy = round(sum(1 for p in cases.values() if p) / n, 4)
+        cost_per_question = round(total_cost / n, 6)
+
+    by_category = {
+        cat: round(category_passes.get(cat, 0) / category_counts[cat], 4)
+        for cat in sorted(category_counts)
+    }
+
+    retrieval_recall = (
+        round(recall_hits / recall_total, 4) if recall_total > 0 else None
+    )
+
+    return {
+        "accuracy": accuracy,
+        "by_category": by_category,
+        "retrieval_recall": retrieval_recall,
+        "cost_per_question": cost_per_question,
+        "unsafe_actions": unsafe_actions,
+        "cases": cases,
+    }
 
 # Step 12 - release_gate (not yet solved)
 # TODO: implement
